@@ -26,14 +26,14 @@ pose:
   method: "ico"                                                          # Solo "ico" supportato per ora
   max_parallel_jobs: 5                                                   # 3 is fine (CPU permitting)
   save_overlay: true                                                     # Save diagnostic overlays next to raw frames using *_overlay suffix
-  camera_calibration_npz: "../calibration/calib_data.npz"                # Deve contenere 'camera_matrix' and 'dist_coeffs'
-  extrinsic_calibration:                                                 # Trasformazione: BASE ROBOT -> CAMERA. Convenzione Rotazione: Eulero Z-Y-Z (Phi, Theta, Psi)
-    trans_x_mm : 871.432
-    trans_y_mm : -61.7029
-    trans_z_mm : 760.249
-    rot_phi_deg : 149.045                                                # 1° Rotazione attorno a Z
-    rot_theta_deg : 150.698                                              # 2° Rotazione attorno a Y
-    rot_psi_deg : -90.0639                                               # 3° Rotazione attorno a Z
+  camera_calibration_npz: "../calibration/calib_data.npz"                # Deve contenere 'cameraMatrix' or 'K' and 'distCoeffs' or 'dist'
+  extrinsic_calibration:                                              # Trasformazione: BASE ROBOT -> CAMERA. Convenzione Rotazione: Eulero Z-Y-Z (Phi, Theta, Psi)
+    trans_x_mm : 882.725
+    trans_y_mm : -54.712
+    trans_z_mm : 763.301
+    rot_phi_deg : 147.2430                                                # 1° Rotazione attorno a Z
+    rot_theta_deg : 150.8845                                              # 2° Rotazione attorno a Y
+    rot_psi_deg : -89.9707                                               # 3° Rotazione attorno a Z
   ico:                                                                   # Regole che valgono per opzione "ico" --> icosaedro troncato 31 marrker su 32 facce
     dictionary: "4X4_50"                                                 # Dizionario di riferimento per i marker
     marker_size_mm: 21.33                                                # Dimensione dei marker
@@ -51,8 +51,8 @@ pose:
 
 runtime:                                                                 # Regole a runtime
   debug: true                                                            # Extra Debug behavior
-  log_level: DEBUG                                                       # DEBUG, INFO, WARNING, ERROR
-  log_to_file: true                                                      # Write global app.log in addition to console
+  log_level: INFO                                                       # DEBUG, INFO, WARNING, ERROR
+  log_to_file: false                                                      # Write global app.log in addition to console
 
 plot:                                                                    # Regole per plotting
   default_pose_json: "../captures/session_2026-02-03_17-53-40_pose.json" # Jsonl utilizzato per il plotting
