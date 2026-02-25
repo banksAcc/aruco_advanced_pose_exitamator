@@ -111,7 +111,7 @@ def draw_large_axes(img: np.ndarray, K: np.ndarray, dist: np.ndarray,
     """Disegna assi X,Y,Z molto visibili e spessi."""
     # Lunghezza assi: es. 0.05m * scale
     length = 0.05 * scale
-    cv.drawFrameAxes(img, K, dist, rvec, tvec, length, 4) # Spessore 4
+    cv.drawFrameAxes(img, K, dist, rvec, tvec, length, 1) # Spessore 4
     return img
 
 def draw_detected_markers_with_projection(

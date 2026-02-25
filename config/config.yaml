@@ -38,7 +38,7 @@ pose:
     dictionary: "4X4_50"                                                 # Dizionario di riferimento per i marker
     marker_size_mm: 21.33                                                # Dimensione dei marker
     transform_file: ../calibration/transforms.json                       # Necessario per il calcolo del centro  sfera da marker
-    geo_radius: 0.061035                                                 # Raggio sfera (metri) per overlay. Calcolato da .cad
+    geo_radius: 0.061035                                                 # Raggio sfera (metri) per overlay. Calcolato da .cad. Quello reale usato per traslare è di 58.12mm
     z_shift_tip: 0.20620                                                 # Distanza Centro Sfera -> Punta (metri). Variabile in base a oggetto punta. Calcolato da .cad
   marker_filter_average:                                                 # Filtraggio dei marker e regole per pesatura
     min_area: 100.0                                                      # Area minima in pixel

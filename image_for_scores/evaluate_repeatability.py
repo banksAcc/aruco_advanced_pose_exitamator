@@ -3,9 +3,15 @@ import cv2 as cv
 import numpy as np
 import csv
 from pathlib import Path
+from dataclasses import replace
 
-# --- SETUP DEL PYTHON PATH ---
-# 1. Trova la cartella assoluta in cui si trova QUESTO script
+# --- DEFINISCI GLI OFFSET DI AGGIUSTAMENTO (in metri) ---
+# Modifica questi valori per traslare gli assi della board
+OFFSET_X = 1.3 # IN MM ASSE ROSSO
+OFFSET_Y = 0.3 # IN MM ASSE VERDE
+OFFSET_Z = 0.0    # 0mm
+
+# --- SETUP PERCORSI ---
 current_dir = Path(__file__).resolve().parent
 
 # 2. Punta alla cartella 'src' (aggiusta il nome se la tua cartella si chiama diversamente)
@@ -25,146 +31,126 @@ def process_repeatability_test(
     calib_file: str, 
     ico_transform_file: str, 
     output_csv: str,
-    cfg_object: AppConfig # Passa qui il tuo AppConfig reale
+    cfg_object: AppConfig,
+    save_debug_images: bool = True
 ):
-    # --- 1. CONFIGURAZIONE CHARUCO BOARD ---
-    SQUARES_X = 12
-    SQUARES_Y = 9
-    SQUARE_LENGTH = 30  # Metri
-    MARKER_LENGTH = 22  # Metri
-    
-    # Assumiamo DICT_5X5 basandoci sulla scritta in basso nell'immagine
+    # --- 1. CONFIGURAZIONE CHARUCO ---
+    SQUARES_X, SQUARES_Y = 12, 9
+    SQUARE_LENGTH, MARKER_LENGTH = 30, 22 
     aruco_dict = cv.aruco.getPredefinedDictionary(cv.aruco.DICT_5X5_250)
-    
-    # Creazione della board
     board = cv.aruco.CharucoBoard((SQUARES_X, SQUARES_Y), SQUARE_LENGTH, MARKER_LENGTH, aruco_dict)
-    
-    # Setup del detector per OpenCV 4.7+
     charuco_detector = cv.aruco.CharucoDetector(board)
 
     # --- 2. CONFIGURAZIONE ICOSAEDRO ---
     pose_cfg = cfg_object.pose.ico
     dict_name = pose_cfg.dictionary
- 
-    # Conversione mm -> metri
     marker_size = float(pose_cfg.marker_size_mm) / 1000.0 
-        
 
-    # --- 3. CARICAMENTO CALIBRAZIONE E TRASFORMAZIONI ---
-    print(f"Caricamento calibrazione da: {calib_file}")
+    # --- 3. CARICAMENTO CALIBRAZIONE ---
     K, dist = load_camera_calibration(calib_file)
-    
-    print(f"Caricamento trasformazioni icosaedro da: {ico_transform_file}")
     transforms = load_ico_transforms(ico_transform_file)
 
-    # Prepara la lista delle immagini tiff
     image_paths = sorted(Path(image_folder).glob('*.tiff'))
-    if not image_paths:
-        print(f"Nessuna immagine .tiff trovata in {image_folder}")
-        return
+    output_img_dir = Path(image_folder) / "debug_overlay"
+    if save_debug_images: output_img_dir.mkdir(exist_ok=True)
 
-    # --- 4. PREPARAZIONE FILE CSV ---
+    # --- 4. PREPARAZIONE CSV (Solo x,y,z per Ico) ---
     with open(output_csv, mode='w', newline='') as f:
         writer = csv.writer(f)
-        # Intestazione del CSV
         writer.writerow([
             'filename',
-            'charuco_found', 'charuco_rvec_x', 'charuco_rvec_y', 'charuco_rvec_z', 
-            'charuco_tvec_x', 'charuco_tvec_y', 'charuco_tvec_z',
-            'ico_found', 'ico_rvec_x', 'ico_rvec_y', 'ico_rvec_z', 
-            'ico_tvec_x', 'ico_tvec_y', 'ico_tvec_z'
+            'charuco_found', 'c_tx', 'c_ty', 'c_tz', 
+            'ico_found', 'i_tx', 'i_ty', 'i_tz'
         ])
 
-        # --- 5. LOOP SUI FRAME ---
         for img_path in image_paths:
-            print(f"Elaborazione: {img_path.name}")
-            
-            # Lettura immagine
             img = cv.imread(str(img_path))
-            if img is None:
-                print(f"Impossibile leggere {img_path.name}, salto.")
-                continue
-                
-            gray = cv.cvtColor(img, cv.COLOR_BGR2GRAY)
-
-            # Variabili per memorizzare i risultati del frame corrente
-            c_rvec, c_tvec = None, None
-            i_rvec, i_tvec = None, None
-            charuco_ok, ico_ok = False, False
-
-            # === STIMA POSA CHARUCO (GROUND TRUTH) ===
-            charuco_corners, charuco_ids, marker_corners, marker_ids = charuco_detector.detectBoard(gray)
+            if img is None: continue
             
-            # Servono almeno 4 angoli per una posa stabile
-            if charuco_ids is not None and len(charuco_ids) >= 4:
-                # Match dei punti 2D (immagine) con i punti 3D (modello della board)
-                obj_points, img_points = board.matchImagePoints(charuco_corners, charuco_ids)
-                
-                # Calcolo della posa
-                success, rvec, tvec = cv.solvePnP(obj_points, img_points, K, dist)
-                if success:
-                    c_rvec = rvec.flatten()
-                    c_tvec = tvec.flatten()
-                    charuco_ok = True
-
-            # === STIMA POSA ICOSAEDRO ===
+            ico_ok, charuco_ok = False, False
+            i_tvec, c_tvec = None, None
+            
+            # === 1. STIMA ICOSAEDRO + OVERLAY ===
             try:
-                # Chiamata alla tua API, replicando la logica dello snippet fornito
                 result = estimate_truncated_ico_from_image(
                     image=img,
-                    K=K,
-                    dist=dist,
+                    K=K, dist=dist,
                     transforms=transforms,
                     aruco_dict=dict_name,
                     marker_size=marker_size,
-                    cfg=cfg_object, # L'oggetto config reale
-                    T_base_cam=None, # Nessuna matrice base_cam necessaria qui
-                    return_overlay=False # False per velocizzare l'elaborazione batch
+                    cfg=cfg_object,
+                    T_base_cam= np.eye(4),
+                    return_overlay=True # Attivato per verifica visuale
                 )
                 
-                tip_cam = result["tip_in_camera"]
-                
-                # Convertiamo la matrice di rotazione in rvec (Rodrigues) per coerenza
-                rvec_cam, _ = cv.Rodrigues(tip_cam["R"])
-                i_rvec = rvec_cam.flatten()
-                i_tvec = tip_cam["tvec"].flatten()
+                # Prendiamo solo x, y, z della punta in camera
+                i_tvec = result["tip_in_camera"]["tvec"]*1000 # mm
                 ico_ok = True
                 
+                # Usiamo l'immagine con l'overlay dell'icosaedro per la board
+                work_img = result["overlay"]
+                
             except Exception as e:
-                print(f"  [!] Fallita stima icosaedro su {img_path.name}: {e}")
+                print(f"Errore Ico {img_path.name}: {e}")
+                work_img = img.copy()
 
-
-            # === SCRITTURA SU CSV ===
-            # Formattiamo i dati gestendo i casi in cui la stima è fallita (None)
-            row = [img_path.name]
+            # === 2. STIMA CHARUCO (su immagine con overlay ico) ===
+            gray = cv.cvtColor(img, cv.COLOR_BGR2GRAY) # Analisi su originale per precisione
+            c_corners, c_ids, _, _ = charuco_detector.detectBoard(gray)
             
-            # Dati Charuco
-            row.append(int(charuco_ok))
-            if charuco_ok:
-                row.extend([c_rvec[0], c_rvec[1], c_rvec[2], c_tvec[0], c_tvec[1], c_tvec[2]])
-            else:
-                row.extend(['', '', '', '', '', ''])
-                
-            # Dati Icosaedro
-            row.append(int(ico_ok))
-            if ico_ok:
-                row.extend([i_rvec[0], i_rvec[1], i_rvec[2], i_tvec[0], i_tvec[1], i_tvec[2]])
-            else:
-                row.extend(['', '', '', '', '', ''])
-                
+            if c_ids is not None and len(c_ids) >= 4:
+                obj_p, img_p = board.matchImagePoints(c_corners, c_ids)
+                success, rvec, tvec = cv.solvePnP(obj_p, img_p, K, dist)
+                if success:
+                    # 1. Converti il vettore di rotazione rvec in una matrice di rotazione 3x3
+                    R, _ = cv.Rodrigues(rvec)
+
+                    # 2. Definisci l'offset nel sistema di riferimento della BOARD (in metri)
+                    # offset_board = [delta_x, delta_y, delta_z]
+                    offset_board = np.array([OFFSET_X, OFFSET_Y, OFFSET_Z], dtype=np.float32).reshape(3, 1)
+
+                    # 3. Ruota l'offset nel sistema di riferimento della CAMERA
+                    offset_camera = R @ offset_board
+
+                    # 4. Aggiungi l'offset ruotato al tvec originale
+                    tvec_final = tvec.reshape(3, 1) + offset_camera
+
+                    # Aggiorna tvec per il disegno e per il log
+                    tvec = tvec_final.flatten() 
+                    
+                    c_tvec = tvec #* 1000 # Convertiamo in mm per il CSV
+                    charuco_ok = True
+
+                    # --- DISEGNO ASSI ---
+                    # Usa tvec_final (o tvec appiattito) per disegnare gli assi spostati
+                    cv.drawFrameAxes(work_img, K, dist, rvec, tvec, length=140, thickness=1)
+
+            # === 3. SALVATAGGIO E LOG ===
+            if save_debug_images:
+                cv.imwrite(str(output_img_dir / f"out_{img_path.name}"), work_img)
+
+            row = [img_path.name]
+            row.extend([int(charuco_ok), *(c_tvec if charuco_ok else ['', '', ''])])
+            row.extend([int(ico_ok), *(i_tvec if ico_ok else ['', '', ''])])
             writer.writerow(row)
 
-    print(f"\nElaborazione completata. Risultati salvati in: {output_csv}")
+    print(f"Completato. Immagini in: {output_img_dir}")
 
-# --- ESEMPIO DI UTILIZZO ---
 if __name__ == "__main__":
     
     cfg = load_config(Path("../config/config.yaml"))
-    
-    FOLDER = "./Ex_15K_Gn_120" # Cartella con i tuoi file .tiff
-    CALIB = "../calibration/calib_data.npz"
-    TRANSFORMS = "../calibration/transforms.json" # o estensione usata dal tuo sistema
-    OUTPUT = "./results_repeatability.csv"
-    
-    # Decommenta per eseguire
-    process_repeatability_test(FOLDER, CALIB, TRANSFORMS, OUTPUT, cfg)
+
+    # Crei una nuova istanza di 'ico' con il valore aggiornato
+    new_ico = replace(cfg.pose.ico, z_shift_tip=0.20377)
+
+    # Sostituisci l'intero oggetto ico dentro la gerarchia (se anche pose è frozen)
+    new_pose = replace(cfg.pose, ico=new_ico)
+    cfg = replace(cfg, pose=new_pose)
+
+    process_repeatability_test(
+        "./img/Ex_25K_Gn_70", 
+        "../calibration/calib_data.npz", 
+        "../calibration/transforms.json", 
+        "./results_repeatability_25k.csv", 
+        cfg
+    )
