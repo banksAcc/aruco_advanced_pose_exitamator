@@ -7,9 +7,9 @@ from dataclasses import replace
 
 # --- DEFINISCI GLI OFFSET DI AGGIUSTAMENTO (in metri) ---
 # Modifica questi valori per traslare gli assi della board
-OFFSET_X = 1.3 # IN MM ASSE ROSSO
-OFFSET_Y = 0.3 # IN MM ASSE VERDE
-OFFSET_Z = 0.0    # 0mm
+OFFSET_X = 360 # IN MM ASSE ROSSO
+OFFSET_Y = 270 # IN MM ASSE VERDE
+OFFSET_Z = -4.03    # 0mm
 
 # --- SETUP PERCORSI ---
 current_dir = Path(__file__).resolve().parent
@@ -141,16 +141,16 @@ if __name__ == "__main__":
     cfg = load_config(Path("../config/config.yaml"))
 
     # Crei una nuova istanza di 'ico' con il valore aggiornato
-    new_ico = replace(cfg.pose.ico, z_shift_tip=0.20377)
+    new_ico = replace(cfg.pose.ico, z_shift_tip=0.20377) #calcolata da cad
 
     # Sostituisci l'intero oggetto ico dentro la gerarchia (se anche pose è frozen)
     new_pose = replace(cfg.pose, ico=new_ico)
     cfg = replace(cfg, pose=new_pose)
 
     process_repeatability_test(
-        "./img/Ex_25K_Gn_70", 
+        "./img/move/img_50/", 
         "../calibration/calib_data.npz", 
         "../calibration/transforms.json", 
-        "./results_repeatability_25k.csv", 
+        "./results_pres_50.csv", 
         cfg
     )

@@ -86,4 +86,4 @@ def analyze_relative_accuracy(path_folder_a, path_folder_b):
 
 if __name__ == "__main__":
     # Path dei CSV generati dalle due diverse posizioni del sistema
-    analyze_relative_accuracy("campione_pos_A.csv", "campione_pos_B.csv")
+    analyze_relative_accuracy("out/results_pres_00.csv", "out/results_pres_50.csv")
