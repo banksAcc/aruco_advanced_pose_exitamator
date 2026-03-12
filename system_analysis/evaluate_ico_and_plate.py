@@ -7,9 +7,9 @@ from dataclasses import replace
 
 # --- DEFINISCI GLI OFFSET DI AGGIUSTAMENTO (in metri) ---
 # Modifica questi valori per traslare gli assi della board
-OFFSET_X = 360 # IN MM ASSE ROSSO
-OFFSET_Y = 270 # IN MM ASSE VERDE
-OFFSET_Z = -4.03    # 0mm
+OFFSET_X = 0 # IN MM ASSE ROSSO
+OFFSET_Y = 0 # IN MM ASSE VERDE 
+OFFSET_Z = 0    # 0mm
 
 # --- SETUP PERCORSI ---
 current_dir = Path(__file__).resolve().parent
@@ -148,9 +148,9 @@ if __name__ == "__main__":
     cfg = replace(cfg, pose=new_pose)
 
     process_repeatability_test(
-        "./img/move/img_50/", 
+        "./img/move/tes", 
         "../calibration/calib_data.npz", 
         "../calibration/transforms.json", 
-        "./results_pres_50.csv", 
+        "./out/move_results_12_03_500.csv", 
         cfg
     )
