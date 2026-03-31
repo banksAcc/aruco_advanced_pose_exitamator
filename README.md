@@ -1,82 +1,72 @@
-﻿# BLE-Aruco Stylus Tracker: 6DOF Pose Estimation System
+﻿# Project Notes: BLE-Aruco Stylus Tracker (v1.0.0)
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
-![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-red)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)
-
-Sistema integrato per la stima della posa a 6 gradi di libertà (6DOF) di uno stilo basato su **icosaedro troncato**, con attivazione remota via **BLE** e pipeline di visione industriale **Basler**.
-<p align="center">
-<img src="src\debug\frame_000011_20260204_223833_overlay.png" alt="L'output del sistema" height="400">
-</p>
+Documentazione tecnica e manuale d'uso per il sistema di stima della posa a 6 gradi di libertà (6DOF).
+Progetto sviluppato per il tracking spaziale di uno stilo basato su icosaedro troncato, con attivazione BLE e camera industriale Basler.
 
 ---
 
-## 📌 Panoramica del Sistema
+## 1. Panoramica del Flusso di Lavoro
 
-Il progetto gestisce l'intero ciclo di vita del dato, dalla pressione di un pulsante fisico su un **ESP32** alla generazione di file di test (JSON/CSV) con la posizione millimetrica della punta della penna.
+Il sistema è progettato per operare in tempo reale, acquisendo la posizione di un tool fisico e traducendola in coordinate nello spazio o in base robot. Il ciclo di vita del dato è il seguente:
+1. Il sistema si inizializza leggendo i parametri da `config/config.yaml`.
+2. Il modulo BLE si mette in ascolto dell'ESP32.
+3. Alla pressione del trigger fisico, parte l'acquisizione multi-thread dalla camera Basler.
+4. L'immagine passa al modulo di visione: i marker vengono rilevati, filtrati e fusi in un'unica posa stabile.
+5. Il dato viene salvato in CSV/JSON e proiettato a schermo per il debug.
 
-
-
-### Workflow Operativo
-1.  **Connessione**: All'avvio, il PC (`main.py`) stabilisce un link BLE con l'ESP32 basandosi sulle impostazioni di `config.yaml`.
-2.  **Trigger**: La pressione di un pulsante sull'ESP32 invia un comando al PC.
-3.  **Acquisizione**: Il PC attiva la camera Basler, catturando una sequenza di frame gestiti in multi-threading.
-4.  **Processamento**: Rilevamento ArUco, fusione delle pose e proiezione sulla punta (Tip).
-5.  **Output**: Salvataggio di overlay grafici per debug, log CSV per analisi e matrici JSON per i test.
-
----
-
-## 🏗️ Architettura del Software
-
-### 1. Vision & Pose Estimation (`src/vision/api.py`)
-La funzione core `estimate_truncated_ico_from_image` implementa la pipeline di visione:
-* **Detection & Refinement**: Individuazione marker con raffinazione corner sub-pixel (`cornerSubPix`) per la massima precisione angolare.
-* **Filtraggio Area**: Scarto automatico di marker troppo piccoli o distanti.
-* **PnP Solving**: Risoluzione del problema *Perspective-n-Point* per ottenere la trasformazione $T_{cam \to marker}$.
-* **Proiezione**: Trasformazione della posa di ogni marker nel centro dell'oggetto:
-    $$T_{cam \to body} = T_{cam \to marker} \times T_{marker \to body}$$
-
-### 2. Fusione Dati Robusta (`core/geometry/geometry.py`)
-Il modulo `average_poses` fonde le molteplici ipotesi di posa in un unico dato stabile:
-* **Angle Filter**: Scarta i marker visti con angoli troppo acuti dove l'errore sull'asse $Z$ aumenta esponenzialmente.
-* **Weighted Mean**: Calcola la media pesata basata sull'area dei marker (esponente di peso personalizzabile in config).
-* **Outlier Rejection**: Filtra i marker che si discostano eccessivamente dalla media preliminare.
-
-### 3. Modellazione Geometrica (`snippet/gen_ico_transform.py`)
-Script fondamentale per la generazione della **Mappa Geometrica Digitale**:
-* Genera matematicamente i vertici dell'icosaedro troncato (12 pentagoni, 20 esagoni) usando la sezione aurea $\phi$.
-* Applica offset manuali per compensare eventuali imprecisioni nel montaggio fisico dei marker.
-* Esporta `transforms_final.json`, contenente le matrici $T_{body \to face}$ necessarie per la localizzazione.
+Tempi di elaborazione software registrati a 50Hz:
+- Tempo di calcolo medio: 280 ms
+- Tempo minimo: 98 ms
+- Tempo massimo: 426 ms
+- Errore spaziale medio: 1.473 mm (statico) / 4.795 mm (dinamico)
 
 ---
 
-## 📂 Struttura delle Cartelle
+## 2. Architettura del Codice e Moduli Principali
 
-| Directory | Descrizione |
-| :--- | :--- |
-| `calibration/` | Script di calibrazione camera e generazione pattern ArUco (SVG). |
-| `config/` | `config.yaml`: Il cervello del sistema (soglie, IP, parametri geometrici). |
-| `src/core/` | Logica matematica, trasformazioni robotiche e motori di visione. |
-| `src/services/` | Gestione hardware: client BLE e driver per camera Basler. |
-| `src/snippet/` | Tool di utilità: generatore solido 3D e test rapidi via webcam. |
+Il codice è modulare e divide nettamente la gestione hardware (services) dalla logica matematica pura (core). L'entry point del sistema è `main.py`, situato nella root di `src/`.
+
+### Directory: src/services/ (Gestione Hardware e I/O)
+Questa cartella gestisce tutto ciò che entra o esce dal sistema.
+- /ble: Gestisce il client Bluetooth. Si occupa di mantenere la connessione con l'ESP32 e di sollevare gli eventi di trigger quando l'operatore preme il pulsante sullo stilo.
+- /capture: Contiene le classi per interfacciarsi con i dispositivi ottici. Può acquisire direttamente dalla Basler, da una webcam standard, o simulare l'acquisizione pescando immagini statiche dalla cartella `image_to_be_used/` (utile per lo sviluppo senza hardware).
+- /pose: Contiene `ico_processor.py`. Questo è il modulo "ponte" che prende i frame grezzi dal modulo capture e li passa al motore di visione nel `core`, gestendo il flusso dei dati.
+
+### Directory: src/core/ (Logica Algoritmica)
+Qui risiede il motore matematico del sistema, suddiviso in tre aree:
+- /vision/api.py: Contiene la funzione vitale `estimate_truncated_ico_from_image`. I suoi compiti sono: 
+  1. Individuare i marker ArUco.
+  2. Applicare il "cornerSubPix" per raffinare la posizione degli angoli a livello sub-pixel.
+  3. Risolvere il problema PnP per calcolare la trasformazione ottica di ogni singola faccia.
+- /geometry/geometry.py: Contiene la funzione `average_poses`. Prende le pose grezze dalla vision API e le "pulisce". Scarta i marker con un'inclinazione prospettica superiore a 60 gradi, elimina gli outlier (marker che sballano per il fenomeno del "flipping") e calcola una media pesata. Il peso è basato sull'area: un marker più grande (e quindi più frontale/vicino) peserà molto di più nella stima del centro rispetto a uno laterale.
+- /robot: Contiene funzioni come `transform_camera_to_robot`, necessarie per convertire la posa ottica locale nel sistema di riferimento globale del manipolatore COMAU.
+- /vision/viz.py: Disegna l'overlay grafico per il debug. Colora i marker di verde (validi), giallo (scartati per angolo) o rosso (scartati per anomalia spaziale) e disegna gli assi sulla punta dello stilo.
+
+### Directory: src/snippet/ e src/utils/ (Tool di Supporto)
+- gen_ico_transform.py: Uno degli script più importanti per la manutenzione. Genera il "Digital Twin" dell'icosaedro. Calcola matematicamente le coordinate 3D di ogni faccia e applica gli offset fisici di stampa 3D (come i 2mm di profondità degli slot dei marker). L'output è salvato in `transforms_final.json`.
+- utils: Contiene script minori, ad esempio per il caricamento in memoria della matrice di calibrazione della camera.
 
 ---
 
-## 🛠️ Configurazione e Debug
+## 3. Struttura dei Dati e Configurazione
 
-Il sistema include un'interfaccia di debug avanzata tramite `core/vision/viz.py`:
-* **Disegno Contorni**: Identifica i marker rilevati e previene il problema del "flipping".
-* **Overlay punta**: Visualizza in tempo reale la stima della punta traslata lungo l'asse $Z$ locale.
-* **Validazione**: Separa visivamente i dati validi dai disturbi ambientali.
+- /config/config.yaml: Il pannello di controllo. Da qui si modificano l'IP della camera, la scelta del solido, le logiche di filtraggio marker, l'abilitazione del debug visivo e il mock della telecamera (impostando `capture.simulate_camera: true`).
+- /calibration: Contiene `calib_data.npz` (parametri intrinseci della Basler) e `transforms.json` (le matrici che collegano ogni singola faccia dell'icosaedro al suo centro geometrico). Contiene anche script ausiliari per generare i pattern ChArUco in formato SVG.
+- /captures: Cartella generata a runtime. Ogni sessione crea una sottocartella timestampata contenente i frame catturati, i frame di overlay per il debug e i file CSV/JSON finali con le coordinate della punta dello stilo.
+- /system_analysis: Ambiente dedicato ai test. Contiene log e grafici per analizzare l'accuratezza e la ripetibilità del sistema confrontando i dati dell'icosaedro con una board ChArUco fissa usata come Ground Truth.
 
-> **Nota**: Se lo stilo viene riassemblato, è necessario rieseguire `gen_ico_transform.py` per aggiornare il modello matematico nel file `transforms_final.json`.
+---
 
-## License
+## 4. Note di Manutenzione
+
+Attenzione al posizionamento fisico dei marker:
+L'algoritmo fa totale affidamento sull'accoppiamento tra l'ID del marker e la sua posizione nello spazio CAD. Se lo stilo viene smontato, danneggiato o se un marker viene incollato con un orientamento ruotato rispetto all'originale, le stime di posa falliranno. 
+In caso di re-assemblaggio hardware, è necessario modificare le coordinate nello script `gen_ico_transform.py` e rigenerare il file JSON di trasformazione.
+
+---
+License
 All rights reserved.
 
 This software and all associated files are the exclusive property of Angelo Milella - COMAU.
 Unauthorized copying, modification, distribution, or use of this software, via any medium, is strictly prohibited.
-
-For inquiries about licensing, please contact: <angelo_milella_dev@yahoo.com>.
-
----
+For inquiries about licensing, please contact: angelo_milella_dev@yahoo.com.
