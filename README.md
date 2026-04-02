@@ -109,7 +109,7 @@ Nota: il progetto richiede esplicitamente [opencv-contrib-python](https://pypi.o
 
 ## 5. Esecuzione (utilizzo)
 
-Prima di avviare il software, **verificare il setup hardware o impostare il mock di sistema** andando a modificare il file di [config](config\config.yaml).
+Prima di avviare il software, **verificare il setup hardware o impostare il mock di sistema** andando a modificare il file di [config](https://github.com/banksAcc/aruco_advanced_pose_estimator/blob/main/config/config.yaml).
 Nello specifico il software può essere eseguito senza camera [Basler](https://www.baslerweb.com/en/shop/aca2040-90um/?gad_source=1&gad_campaignid=19103895560&gbraid=0AAAAADmcA2sHoCczCqmOveDmKttnJXG2f&gclid=Cj0KCQjwp7jOBhDGARIsABe7C4du2_gCAUYJvnqg_tULhedyzFwRyzTl6xHqLjpLWfXalBjZ5TEjLKEaAneUEALw_wcB) reale:
 
 - Setup Simulato: impostare capture.simulate_camera: true. Il sistema pescherà i frame dalla cartella image_to_be_used/.
